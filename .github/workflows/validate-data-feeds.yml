@@ -92,13 +92,14 @@ jobs:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          # Three checkouts, then the private Go modules both validators import. All three feed
+          # Three checkouts, then the private Go modules both validators import. All four feed
           # repos are listed because `also-root-repo` names the *others*: each caller clones the
           # rest, and the token is minted from this list rather than from the caller, so a repo
           # missing here fails the clone of a private repo before 12b runs.
           repositories: |
             twelve-bravo
             theater-server
+            merch-data
             sim-data
             website-data
             world-data
