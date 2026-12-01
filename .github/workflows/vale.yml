@@ -132,5 +132,8 @@ jobs:
           if [ -f .vale.ini ]; then
             config=".vale.ini"
           fi
-          vale sync --config "${config}"
+          # The style packages download from GitHub, which fails now and then (`E100 [download]`).
+          vale sync --config "${config}" \
+            || { sleep 15 && vale sync --config "${config}"; } \
+            || { sleep 45 && vale sync --config "${config}"; }
           vale --config "${config}" --glob "${VALE_GLOB}" .
