@@ -27,7 +27,7 @@ permissions:
 jobs:
   superlinter:
     name: superlinter
-    uses: fd1x/.github/.github/workflows/superlinter-prose.yml@c37cee6f40c2fbf49e8cbdf9d33d9b6da1bdbb72  # v20261126-1
+    uses: fd1x/.github/.github/workflows/superlinter-prose.yml@ad21aab8c4a3917788ee1a45473ae05282e68fde  # v20261201-3
     with:
       copy-yamllint-config: true
       filter-regex-exclude: '(Taskfile\.yml|tooling/|_vendor/|\.specify/|specs/|\.claude/)'
