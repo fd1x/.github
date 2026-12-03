@@ -70,4 +70,4 @@ The latest version can be found at [github.com/fd1x/.github/blob/main/PRIVACY.md
 
 ## Contact
 
-If you have a question about this privacy policy, email `privacy [at] grdwt.ch` and include the word `PRIVACY` in the subject line.
+If you have a question about this privacy policy, email `privacy [at] fd1x.com` and include the word `PRIVACY` in the subject line.
