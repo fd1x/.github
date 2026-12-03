@@ -57,7 +57,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-To report instances of abusive, harassing, or otherwise unacceptable behavior, email `team [at] grdwt.ch` and include the word `CONDUCT` in the subject line.
+To report instances of abusive, harassing, or otherwise unacceptable behavior, email `team [at] fd1x.com` and include the word `CONDUCT` in the subject line.
 
 All complaints will be reviewed and investigated promptly and fairly.
 
