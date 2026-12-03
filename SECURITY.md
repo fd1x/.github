@@ -20,7 +20,7 @@ We will publicly acknowledge your contribution, if so desired.
 
 ## Contact Options
 
-To report a security issue or to disclose any (software) vulnerabilities, email `security [at] grdwt.ch` and include the word `SECURITY` in the subject line.
+To report a security issue or to disclose any (software) vulnerabilities, email `security [at] fd1x.com` and include the word `SECURITY` in the subject line.
 
 Disclosures and Vulnerability reports should include:
 
