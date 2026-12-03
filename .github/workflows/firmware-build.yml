@@ -1,0 +1,225 @@
+---
+
+# Managed by fd1x/infrastructure-github.
+# Manual edits will be overwritten on the next `terraform apply`.
+#
+# Action pins live in its `locals.tf`. Never merge a Dependabot pull request
+# against this file; bump the pin there instead.
+#
+# Compiles an Arduino repository's firmware with its own `task build`, once for
+# every profile in its sketch.yml. A library has no sketch.yml at its root, and
+# its `task build` compiles its examples. The Taskfile includes
+# ../tooling/taskfiles/arduino.yml, and each `dir: ../<repo>` library in
+# sketch.yml is cloned beside it; the build checks out the tag the Taskfile pins.
+
+name: Firmware Build
+
+on:
+  workflow_call:
+    inputs:
+      prepare-task:
+        description: 'A task run before the build, for a build that needs more than git holds'
+        type: string
+        default: ''
+    secrets:
+      # The repo-access App halves, minted below into a per-run token that
+      # reads tooling and the sibling libraries.
+      REPO_ACCESS_APP_CLIENT_ID:
+        required: false
+      REPO_ACCESS_APP_PRIVATE_KEY:
+        required: false
+
+# SHA for pushes, ref for pull requests, so a burst of pushes cannot leave a
+# branch tip holding `cancelled` checks; see infrastructure-github AGENTS.md
+# (Workflow concurrency).
+concurrency:
+  group: ${{ github.repository }}-firmware-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    # A step `if` cannot read the secrets context, so the two App halves are
+    # reduced here to one non-secret boolean.
+    env:
+      APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' }}
+      # The nightly run builds as every other run does, and is the only one
+      # that saves the board cores and libraries.
+      WARM_CACHE: ${{ github.event_name == 'schedule' }}
+    steps:
+      # see: https://github.com/actions/checkout/releases/tag/v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the App credentials
+        run: |
+          if [ "${APP_AUTH_CONFIGURED}" != "true" ]; then
+            echo "::error::The repo-access App secrets are not visible to this repository: add it to repo_access_token_repos in infrastructure-github."
+            exit 1
+          fi
+
+      # Names are checked against a plain pattern, so nothing from sketch.yml
+      # reaches a shell as anything but a word.
+      - name: Read sketch.yml
+        id: sketch
+        run: |
+          profiles=''
+          libraries=''
+          if [ -f sketch.yml ]; then
+            profiles="$(awk '/^profiles:/ { p = 1; next } /^[^ #]/ { p = 0 } p && /^  [A-Za-z0-9_.-]+:[ ]*$/ { sub(/^  /, ""); sub(/:.*/, ""); print }' sketch.yml | tr '\n' ' ')"
+            libraries="$(sed -n -E 's#^[[:space:]]*-[[:space:]]+dir:[[:space:]]*\.\./([A-Za-z0-9_.-]+)[[:space:]]*$#\1#p' sketch.yml | grep -v -x -E '\.+' | sort -u | tr '\n' ' ' || true)"
+            if [ -z "${profiles// /}" ]; then
+              echo "::error::sketch.yml names no profiles."
+              exit 1
+            fi
+          fi
+          {
+            echo "profiles=${profiles}"
+            echo "libraries=${libraries}"
+            echo 'repositories<<REPOSITORIES'
+            echo tooling
+            for repo in ${libraries}; do echo "${repo}"; done
+            echo REPOSITORIES
+          } >> "${GITHUB_OUTPUT}"
+          echo "profiles: ${profiles:-none, so task build once}"
+          echo "libraries: ${libraries:-none}"
+
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        with:
+          client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.sketch.outputs.repositories }}
+          permission-contents: read
+
+      # The libraries are cloned whole, tags included, so the build can check
+      # out the one the Taskfile pins (ARDUINO_LIBRARIES_CHECKOUT below). The
+      # token comes out of each remote once the clone is done.
+      - name: Clone tooling and the sibling libraries
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          LIBRARIES: ${{ steps.sketch.outputs.libraries }}
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
+          git -C ../tooling remote set-url origin https://github.com/fd1x/tooling.git
+          for repo in ${LIBRARIES}; do
+            git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/fd1x/${repo}.git" "../${repo}"
+            git -C "../${repo}" remote set-url origin "https://github.com/fd1x/${repo}.git"
+          done
+
+      # see: https://github.com/go-task/setup-task/releases/tag/v2.2.0
+      - name: Install Task
+        uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e  # v2.2.0
+        with:
+          version: "3.54.0"
+          checksum: "680859dbb4d881a9c72d4d9a8f510825450849af8567deacd7302c01124416fb"
+
+      # The release archive is cached, never the unpacked binary, so the
+      # checksum below verifies a restored copy exactly as it does a download.
+      # see: https://github.com/actions/cache/releases/tag/v6.1.0
+      - name: Restore arduino-cli archive
+        id: arduino-cli-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/arduino-cli-release
+          key: arduino-cli-${{ runner.os }}-1.6.0-321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250
+
+      - name: Install arduino-cli
+        env:
+          ARDUINO_CLI_VERSION: "1.6.0"
+          ARDUINO_CLI_SHA256: "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250"
+        run: |
+          tarball="${HOME}/.cache/arduino-cli-release/arduino-cli.tar.gz"
+          if [ ! -f "${tarball}" ]; then
+            mkdir -p "${HOME}/.cache/arduino-cli-release"
+            curl -fsSL "https://github.com/arduino/arduino-cli/releases/download/v${ARDUINO_CLI_VERSION}/arduino-cli_${ARDUINO_CLI_VERSION}_Linux_64bit.tar.gz" -o "${tarball}"
+          fi
+          echo "${ARDUINO_CLI_SHA256}  ${tarball}" | sha256sum -c -
+          install_dir="$(mktemp -d)"
+          mkdir -p "${install_dir}/bin"
+          tar -xzf "${tarball}" -C "${install_dir}/bin" arduino-cli
+          echo "${install_dir}/bin" >> "${GITHUB_PATH}"
+
+      # see: https://github.com/actions/cache/releases/tag/v6.1.0
+      - name: Save arduino-cli archive
+        if: env.WARM_CACHE == 'true' && steps.arduino-cli-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/arduino-cli-release
+          key: ${{ steps.arduino-cli-cache.outputs.cache-primary-key }}
+
+      # The board cores and libraries a profile build installs, which its
+      # sketch.yml pins exactly; the downloaded archives stay out.
+      # see: https://github.com/actions/cache/releases/tag/v6.1.0
+      - name: Restore board cores and libraries
+        id: arduino-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.arduino15
+            !~/.arduino15/staging
+          key: arduino-${{ runner.os }}-1.6.0-${{ hashFiles('sketch.yml', 'examples/*/sketch.yml') }}
+
+      # A gitignored header gets the repository's own .ci or .sample, and each name in
+      # secrets.op.env a placeholder: CI has no 1Password, and removing the file
+      # turns tooling's resolver off. No real secret is ever compiled here.
+      - name: Build
+        env:
+          ARDUINO_LIBRARIES_CHECKOUT: "true"
+          PREPARE_TASK: ${{ inputs.prepare-task }}
+          PROFILES: ${{ steps.sketch.outputs.profiles }}
+        run: |
+          set -uo pipefail
+          # A .ci copy first, for a .sample the build refuses as it stands (TELLER's empty web password).
+          while IFS= read -r -d '' stand_in; do
+            target="${stand_in%.*}"
+            if [ ! -e "${target}" ]; then
+              cp "${stand_in}" "${target}"
+              echo "${target} from ${stand_in}"
+            fi
+          done < <(git ls-files -z '*.ci'; git ls-files -z '*.sample')
+          if [ -f secrets.op.env ]; then
+            while IFS= read -r name; do
+              export "${name}=ci-placeholder"
+              echo "${name} is a placeholder"
+            done < <(sed -n -E 's/^export ([A-Z][A-Z0-9_]*)=.*/\1/p' secrets.op.env)
+            rm secrets.op.env
+          fi
+          if [ -n "${PREPARE_TASK}" ]; then
+            task "${PREPARE_TASK}" || exit 1
+          fi
+          if [ -z "${PROFILES// /}" ]; then
+            task build
+            exit
+          fi
+          failed=''
+          for profile in ${PROFILES}; do
+            echo "::group::${profile}"
+            task build BOARD="${profile}" || failed="${failed} ${profile}"
+            echo "::endgroup::"
+          done
+          if [ -n "${failed}" ]; then
+            echo "::error::These profiles failed to build:${failed}"
+            exit 1
+          fi
+
+      # The one cache writer: the nightly run on main, once per sketch.yml. A
+      # failed build still saves what it installed.
+      # see: https://github.com/actions/cache/releases/tag/v6.1.0
+      - name: Save board cores and libraries
+        if: (success() || failure()) && env.WARM_CACHE == 'true' && steps.arduino-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.arduino15
+            !~/.arduino15/staging
+          key: ${{ steps.arduino-cache.outputs.cache-primary-key }}
