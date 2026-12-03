@@ -1,0 +1,67 @@
+---
+
+# Managed by fd1x/infrastructure-github.
+# Manual edits will be overwritten on the next `terraform apply`.
+
+name: Lint
+
+on:
+  push:
+    branches: [main]
+    # The intersection of what each job here skips: a push one job ignores
+    # still runs the others. See AGENTS.md (One lint caller per repository).
+    paths-ignore:
+      - '.github/CODEOWNERS'
+      - '.gitattributes'
+      - '.gitignore'
+  pull_request:
+  # A run that fails at workflow load has no jobs and cannot be re-run, so
+  # without this the only way to retry after such a failure is a new push.
+  # It is also the only way to exercise this workflow on demand: the apply
+  # that writes it queues no run, so without a dispatch its first execution
+  # is whenever somebody next pushes.
+  workflow_dispatch:
+  # Nightly on main: the one run that saves Vale's cache. Every other run only
+  # restores, so a pull request can never write what main later reads.
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  vale:
+    name: vale
+    # Dependabot runs get no Actions secrets, so the reusable's App-token clone
+    # of the private tooling repository — where the config and vocabularies
+    # live — fails with `Authentication failed` before Vale reads a file.
+    #
+    # Skipped rather than made to tolerate a missing token: without that clone
+    # Vale has no config, so a "graceful" fallback would report a green check
+    # having linted nothing. Correct on the merits too — Dependabot only edits
+    # manifests and lockfiles, which carry no prose.
+    #
+    # Fork pull requests and runs inside a fork get no Actions secrets either,
+    # so they would fail the same way; the job runs only in the fd1x
+    # organization, for pull requests from its own branches.
+    if: >-
+      ${{ github.repository_owner == 'fd1x'
+      && github.actor != 'dependabot[bot]'
+      && !github.event.pull_request.head.repo.fork }}
+    uses: fd1x/.github/.github/workflows/vale.yml@7011c8970403fa6f0469387e65ee65791c0123c6  # v20261203-1
+    # Passed explicitly, never left to the reusable's default: drift would change
+    # what gets linted with nothing in review showing it.
+    with:
+      glob: '!{_vendor,.venv,layouts,node_modules,public,vendor,.specify,specs,.claude}/**'
+    secrets:
+      REPO_ACCESS_APP_CLIENT_ID: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
+      REPO_ACCESS_APP_PRIVATE_KEY: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
+  superlinter:
+    name: superlinter
+    # The schedule is Vale's cache warm. Never widen this past `schedule`: a
+    # skipped job passes a required check.
+    if: ${{ github.event_name != 'schedule' }}
+    uses: fd1x/.github/.github/workflows/superlinter-prose.yml@7011c8970403fa6f0469387e65ee65791c0123c6  # v20261203-1
+    with:
+      copy-yamllint-config: true
+      filter-regex-exclude: '(Taskfile\.yml|tooling/|_vendor/|\.specify/|specs/|\.claude/)'
