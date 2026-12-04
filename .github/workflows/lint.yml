@@ -1,6 +1,6 @@
 ---
 
-# Managed by fd1x/infrastructure-github.
+# Rendered from a shared template and pushed by Terraform.
 # Manual edits will be overwritten on the next `terraform apply`.
 
 name: Lint
@@ -33,8 +33,9 @@ jobs:
   vale:
     name: vale
     # Dependabot runs get no Actions secrets, so the reusable's App-token clone
-    # of the private tooling repository — where the config and vocabularies
-    # live — fails with `Authentication failed` before Vale reads a file.
+    # of the shared Vale configuration — the config and vocabularies live in
+    # a private repository — fails with `Authentication failed` before Vale
+    # reads a file.
     #
     # Skipped rather than made to tolerate a missing token: without that clone
     # Vale has no config, so a "graceful" fallback would report a green check
@@ -42,7 +43,7 @@ jobs:
     # manifests and lockfiles, which carry no prose.
     #
     # Fork pull requests and runs inside a fork get no Actions secrets either,
-    # so they would fail the same way; the job runs only in the fd1x
+    # so they would fail the same way; the job runs only in the owning
     # organization, for pull requests from its own branches.
     if: >-
       ${{ github.repository_owner == 'fd1x'
