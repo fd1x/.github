@@ -16,17 +16,17 @@ on:
   workflow_call:
     inputs:
       godot-version:
-        description: 'Godot version, without the -stable suffix (e.g. 4.7.1)'
+        description: 'Godot version, without the -stable suffix (e.g. 4.7.2)'
         type: string
         required: true
       dotnet-version:
         description: '.NET SDK version selector'
         type: string
-        default: '10.0.x'
+        default: '11.0.x'
       runners:
         description: 'JSON array of runner labels for the test matrix'
         type: string
-        default: '["macos-14", "windows-latest"]'
+        default: '["macos-26", "windows-latest"]'
       test-project:
         description: 'Path to the test csproj'
         type: string
@@ -528,7 +528,7 @@ jobs:
     # anything but "true" means disabled.
     if: inputs.macos-export-preset != '' && vars.MACOS_RUNNERS_ENABLED == 'true'
     needs: test
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       GODOT_VERSION: ${{ inputs.godot-version }}
