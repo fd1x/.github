@@ -96,7 +96,7 @@ jobs:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: FDTKit,tooling
+          repositories: FD1xKit,tooling
           permission-contents: read
 
       - name: Checkout sibling repositories
@@ -104,7 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FDTKit.git" ../FDTKit
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FD1xKit.git" ../FD1xKit
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
 
       # No open-source-toolchain install: forcing TOOLCHAINS=swift breaks SPM
