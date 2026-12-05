@@ -28,13 +28,13 @@ on:
         type: string
         required: true
       fdtkit:
-        description: 'Clone FDTKit as a sibling before building'
+        description: 'Clone FD1xKit as a sibling before building'
         type: boolean
         required: false
         default: false
     secrets:
       # The repo-access App halves, minted below into a per-run token for the
-      # FDTKit clone. Optional because only `fdtkit` callers need
+      # FD1xKit clone. Optional because only `fdtkit` callers need
       # them; such a caller without them fails at the clone rather than
       # analysing a build that cannot compile.
       REPO_ACCESS_APP_CLIENT_ID:
@@ -104,19 +104,19 @@ jobs:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: FDTKit
+          repositories: FD1xKit
           permission-contents: read
 
-      - name: Checkout FDTKit
+      - name: Checkout FD1xKit
         if: ${{ inputs.fdtkit }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           if [ -z "${GH_TOKEN}" ]; then
-            echo "::error::FDTKit is private; this run has no REPO_ACCESS_APP_* secrets to clone it"
+            echo "::error::FD1xKit is private; this run has no REPO_ACCESS_APP_* secrets to clone it"
             exit 1
           fi
-          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FDTKit.git" ../FDTKit
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FD1xKit.git" ../FD1xKit
 
       # The release archive is cached, never the unpacked binary, so the
       # checksum below verifies a restored copy exactly as it does a download.
