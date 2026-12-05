@@ -156,7 +156,10 @@ jobs:
             echo "no repo-access App token; skipping private sibling checkouts"
             exit 0
           fi
-          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
+          # When the caller is tooling, ../tooling is the workspace itself; see the Vale reusable.
+          if [ ! -d ../tooling ]; then
+            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
+          fi
           for mod in ${SIBLING_MODULES}; do
             git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/${mod}.git" "../${mod}"
           done
