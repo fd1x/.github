@@ -359,7 +359,7 @@ jobs:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          # twelve-bravo is checked out; go-cli-app is the private module it imports.
+          # twelve-bravo is checked out; go-cli-app is the fd1x module it imports, fetched past the proxy under GOPRIVATE.
           repositories: |
             twelve-bravo
             go-cli-app
