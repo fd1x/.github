@@ -74,10 +74,11 @@ on:
 # SHA for pushes, ref for pull requests, so a burst of pushes cannot leave a
 # branch tip holding `cancelled` checks; see infrastructure-github AGENTS.md
 # (Workflow concurrency). The caller's workflow name keeps two callers in one
-# repo apart, and the event keeps the nightly cache warm from cancelling a
-# push run on the same commit.
+# repo apart, the event keeps the nightly cache warm from cancelling a push run
+# on the same commit, and the working directory keeps the legs of a caller that
+# fans out over a repository's modules apart.
 concurrency:
-  group: ${{ github.repository }}-go-test-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ${{ github.repository }}-go-test-${{ github.workflow }}-${{ inputs.working-directory }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
