@@ -19,6 +19,16 @@ on:
         description: 'Run tests with coverage and post summary'
         type: boolean
         default: true
+      private-repositories:
+        description: 'Comma-separated fd1x repositories that package-lock.json installs from git; npm ci reads them with a per-run token'
+        type: string
+        default: ''
+    secrets:
+      # The repo-access App halves, minted below into a token that reads only private-repositories.
+      REPO_ACCESS_APP_CLIENT_ID:
+        required: false
+      REPO_ACCESS_APP_PRIVATE_KEY:
+        required: false
 
 # SHA for pushes, ref for pull requests, so a burst of pushes cannot leave a
 # branch tip holding `cancelled` checks. The caller's workflow name is in the
@@ -64,7 +74,44 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-${{ inputs.node-version }}-
 
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      - id: app-token
+        if: inputs.private-repositories != ''
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        with:
+          client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.private-repositories }}
+          permission-contents: read
+
+      # npm fetches a git dependency with git, by https or by the ssh URL package-lock.json may
+      # record, so each form is rewritten to https with the token for those repositories alone.
+      # Git's environment config keeps it to this step: no file a later step could read. With
+      # --ignore-scripts no lifecycle script runs while it is set; the next step runs them without it.
+      - name: npm ci
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORIES: ${{ inputs.private-repositories }}
+        run: |
+          set -euo pipefail
+          count=0
+          for repo in ${REPOSITORIES//,/ }; do
+            case "${repo}" in
+              *[!A-Za-z0-9._-]*) echo "::error::private-repositories: '${repo}' is not a repository name"; exit 1 ;;
+            esac
+            for from in "https://github.com/fd1x/${repo}" "ssh://git@github.com/fd1x/${repo}" "git@github.com:fd1x/${repo}"; do
+              export "GIT_CONFIG_KEY_${count}=url.https://x-access-token:${GH_TOKEN}@github.com/fd1x/${repo}.insteadOf"
+              export "GIT_CONFIG_VALUE_${count}=${from}"
+              count=$((count + 1))
+            done
+          done
+          export GIT_CONFIG_COUNT="${count}"
+          npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+
+      - name: Run the install scripts
+        run: npm rebuild && npm run --if-present prepublish && npm run --if-present prepare
+
       - run: npm run lint
         if: env.WARM_CACHE != 'true'
       - run: npm test -- --coverage --coverage.reporter=text --coverage.reporter=json-summary
