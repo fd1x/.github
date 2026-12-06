@@ -117,6 +117,18 @@ jobs:
         run: |
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FD1xKit.git" ../FD1xKit
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
+          # Apps pin FD1xKit by URL at a release tag. Package resolution reads this
+          # mirror through an insteadOf rewrite, so no credential reaches xcodebuild
+          # or the manifests it evaluates; the clones keep no token in their remotes.
+          mirror="${RUNNER_TEMP}/FD1xKit.git"
+          git clone --bare --quiet "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FD1xKit.git" "${mirror}"
+          for repo in "${mirror}" ../FD1xKit ../tooling; do
+            if [ -d "${repo}" ]; then
+              git -C "${repo}" remote set-url origin "https://github.com/fd1x/$(basename "${repo}" .git).git"
+            fi
+          done
+          git config --global --add "url.file://${mirror}.insteadOf" https://github.com/fd1x/FD1xKit
+          git config --global --add "url.file://${mirror}.insteadOf" https://github.com/fd1x/FD1xKit.git
 
       # The release archive is cached, never the unpacked binary, so the
       # checksum below verifies a restored copy exactly as it does a download.
