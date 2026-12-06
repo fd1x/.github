@@ -9,8 +9,9 @@
 # Compiles an Arduino repository's firmware with its own `task build`, once for
 # every profile in its sketch.yml. A library has no sketch.yml at its root, and
 # its `task build` compiles its examples. The Taskfile includes
-# ../tooling/taskfiles/arduino.yml, and each `dir: ../<repo>` library in
-# sketch.yml is cloned beside it; the build checks out the tag the Taskfile pins.
+# ../tooling/taskfiles/arduino.yml, and each `dir:` library outside the repository
+# (`../<repo>` or `../<repo>/<folder>` in sketch.yml or an example's) is cloned
+# beside it; the build checks out the tag the Taskfile pins.
 
 name: Firmware Build
 
@@ -70,10 +71,12 @@ jobs:
         id: sketch
         run: |
           profiles=''
-          libraries=''
+          # Every `dir:` library outside the repository, by its repository name: `../<repo>` or
+          # `../<repo>/<folder>` in sketch.yml, and `../../../<repo>...` in an example's, a
+          # library repository's only sketches. `../..` is the library itself.
+          libraries="$(cat sketch.yml examples/*/sketch.yml 2>/dev/null | sed -n -E 's#^[[:space:]]*-[[:space:]]+dir:[[:space:]]*(\.\./)+([A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-]*)?[[:space:]]*$#\2#p' | grep -v -x -E '\.+' | sort -u | tr '\n' ' ' || true)"
           if [ -f sketch.yml ]; then
             profiles="$(awk '/^profiles:/ { p = 1; next } /^[^ #]/ { p = 0 } p && /^  [A-Za-z0-9_.-]+:[ ]*$/ { sub(/^  /, ""); sub(/:.*/, ""); print }' sketch.yml | tr '\n' ' ')"
-            libraries="$(sed -n -E 's#^[[:space:]]*-[[:space:]]+dir:[[:space:]]*\.\./([A-Za-z0-9_.-]+)[[:space:]]*$#\1#p' sketch.yml | grep -v -x -E '\.+' | sort -u | tr '\n' ' ' || true)"
             if [ -z "${profiles// /}" ]; then
               echo "::error::sketch.yml names no profiles."
               exit 1
