@@ -56,9 +56,10 @@ on:
         default: ''
       wait-seconds:
         description: |
-          How long to wait for the import before failing the run. For an import job alone it
-          is a fixed limit. When a Feed Me sequence is followed it is a no-progress limit: it
-          starts again each time a feed finishes or the running feed reaches a new batch.
+          How long to wait for the import without progress before failing the run. It starts
+          again each time the YAML import moves on to its next batch job, a feed finishes or the
+          running feed reaches a new batch. An older CAPSTONE image that reports no batch job
+          and no Feed Me sequence gets a fixed deadline instead.
           Nothing is rebuilt on a timeout; the sites' daily build is the fallback.
         type: number
         default: 600
@@ -366,6 +367,18 @@ jobs:
               | if type == "string" or type == "number" then tostring else error("no job id") end
               | if test("^[0-9]+$") then . else error("job id is not a number") end
             end' response.txt 2>/dev/null) || job=''
+          # The sync's revision, which lets CAPSTONE confirm the import landed rather than only
+          # that its queue rows are gone. Absent from an image that predates it; then not sent.
+          # One that is present and not a revision fails the run: dropping it would let a missing
+          # queue row read as done again.
+          revision=$(jq -r '
+            if (.import | type) != "object" or (.import | has("revision") | not) then "none"
+            else .import.revision | if type == "number" and . > 0 and . == floor then tostring else error("not a revision") end
+            end' response.txt 2>/dev/null) || revision=''
+          if [[ "${revision}" != "none" && ! "${revision}" =~ ^[1-9][0-9]{0,17}$ ]]; then
+            echo "::error::The sync response carries an import.revision that is not a revision, so the import cannot be confirmed. Nothing was rebuilt."
+            exit 1
+          fi
           # `feedMe` names the Feed Me sequence the sync queued for its CSVs. Null, or no key at
           # all (an image that predates it), is no sequence. Any other shape is not followed.
           # The key grammar is the issuer's, FeedMeSequence::KEY_PATTERN in craft-data-sync.
@@ -416,6 +429,9 @@ jobs:
           verb='was'
           if [[ "${job}" != "none" ]]; then
             status_url+="&job=${job}"
+            if [[ "${revision}" != "none" ]]; then
+              status_url+="&revision=${revision}"
+            fi
             what="Import job ${job}"
             label="job ${job}"
           fi
@@ -439,6 +455,11 @@ jobs:
           best=0
           # The count in the newest answer that carried one, for the timeout message.
           latest=''
+          # The YAML import runs as a chain of batch jobs; `import.job` is the one it has
+          # reached and `import.state` the chain's own state. A new batch job restarts the
+          # deadline. An image that predates them sends neither, and the deadline stays fixed.
+          import_job=''
+          import_state=''
           # The deadline is checked after a poll, not before, so the import is always asked once
           # more when the time is up.
           while true; do
@@ -452,6 +473,20 @@ jobs:
                 # A 200 that is not the JSON answer (an edge page) is retried like any other miss.
                 state=$(jq -r '.state? // empty' status.json 2>/dev/null || true)
                 echo "${label}: ${state:-unreadable}"
+                if [[ "${job}" != "none" ]]; then
+                  now_job=$(jq -r '.import.job? | select(type == "number" or type == "string") | tostring | select(test("^[0-9]+$"))' status.json 2>/dev/null || true)
+                  now_state=$(jq -r '.import.state? | select(. == "waiting" or . == "reserved" or . == "done" or . == "failed")' status.json 2>/dev/null || true)
+                  if [[ -n "${now_state}" ]]; then
+                    import_state="${now_state}"
+                  fi
+                  if [[ -n "${now_job}" && "${now_job}" != "${import_job}" ]]; then
+                    if [[ -n "${import_job}" ]]; then
+                      deadline=$((SECONDS + WAIT_SECONDS))
+                    fi
+                    import_job="${now_job}"
+                    echo "import: batch job ${import_job}"
+                  fi
+                fi
                 # Read only when a sequence is followed, so a job alone keeps its fixed deadline.
                 remaining=''
                 if [[ "${sequence}" != "none" ]]; then
@@ -502,6 +537,10 @@ jobs:
                     exit 0
                     ;;
                   failed)
+                    if [[ "$(jq -r '.import.confirmed? | tostring' status.json 2>/dev/null || true)" == "false" ]]; then
+                      echo "::error::Import job ${job} has no batch left in the queue, but CAPSTONE has no report of revision ${revision} being imported into ${SITE}: a batch was released, or the report could not be written. Read the CAPSTONE queue manager and logs; nothing was rebuilt."
+                      exit 1
+                    fi
                     echo "::error::${what} failed. Read it in the CAPSTONE queue manager; nothing was rebuilt."
                     exit 1
                     ;;
@@ -517,13 +556,27 @@ jobs:
             fi
             sleep 5
           done
+          at=''
+          if [[ -n "${import_job}" && "${import_job}" != "${job}" ]]; then
+            at="at batch job ${import_job}"
+          fi
+          # The feeds finished and the YAML import did not: say which, rather than both.
+          if [[ "${job}" != "none" && "${sequence}" != "none" && "${latest}" == "0" ]]; then
+            echo "::error::Feed Me sequence ${sequence} is done, but import job ${job} is still ${import_state:-running}${at:+, ${at}} after ${WAIT_SECONDS}s without progress. Nothing was rebuilt; the daily build is the fallback."
+            exit 1
+          fi
           left=''
+          if [[ -n "${latest}" ]]; then
+            left=" (${latest} feed(s) left)"
+          fi
+          if [[ -n "${at}" ]]; then
+            left+=" (${at})"
+          fi
+          # Only a followed sequence or an import that reports its batch job has progress
+          # to measure; a job alone on an older image keeps the fixed deadline.
           progress=''
-          if [[ "${sequence}" != "none" ]]; then
+          if [[ "${sequence}" != "none" || -n "${import_job}" ]]; then
             progress=' without progress'
-            if [[ -n "${latest}" ]]; then
-              left=" (${latest} feed(s) left)"
-            fi
           fi
           echo "::error::${what}${left} ${verb} not done after ${WAIT_SECONDS}s${progress}. Nothing was rebuilt; the daily build is the fallback."
           exit 1
