@@ -10,6 +10,19 @@ name: Swift Package Test
 
 on:
   workflow_call:
+    inputs:
+      siblings:
+        description: 'Comma-separated fd1x repositories to clone next to this one (path dependencies, test fixtures)'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      # The repo-access App halves, minted below into a per-run token for the
+      # sibling clones. Optional so callers without siblings need none.
+      REPO_ACCESS_APP_CLIENT_ID:
+        required: false
+      REPO_ACCESS_APP_PRIVATE_KEY:
+        required: false
 
 # SHA for pushes, ref for pull requests, so a burst of pushes cannot leave a
 # branch tip holding `cancelled` checks; see infrastructure-github AGENTS.md
@@ -31,6 +44,9 @@ jobs:
     if: ${{ vars.MACOS_RUNNERS_ENABLED == 'true' }}
     runs-on: macos-26
     env:
+      # A step `if` cannot read the secrets context, so the two App halves are
+      # reduced here to one non-secret boolean the mint step's condition can test.
+      APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' }}
       # The caller's weekly schedule builds and saves instead of testing.
       WARM_CACHE: ${{ github.event_name == 'schedule' }}
     steps:
@@ -38,6 +54,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      - id: app-token
+        if: ${{ inputs.siblings != '' && env.APP_AUTH_CONFIGURED == 'true' }}
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        with:
+          client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.siblings }}
+          permission-contents: read
+
+      # Path dependencies (`../FD1xKit`) and fixtures a package reads from its
+      # siblings. The clones keep no token in their remotes.
+      - name: Checkout sibling repositories
+        if: ${{ inputs.siblings != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SIBLINGS: ${{ inputs.siblings }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::siblings are private; this run has no REPO_ACCESS_APP_* secrets to clone them"
+            exit 1
+          fi
+          IFS=',' read -ra repos <<< "${SIBLINGS}"
+          for repo in "${repos[@]}"; do
+            repo="${repo// /}"
+            git clone --depth 1 --quiet "https://x-access-token:${GH_TOKEN}@github.com/fd1x/${repo}.git" "../${repo}"
+            git -C "../${repo}" remote set-url origin "https://github.com/fd1x/${repo}.git"
+          done
 
       # SwiftPM's whole build directory: dependency checkouts and their
       # compiled products. The package's own sources are rebuilt regardless,
