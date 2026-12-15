@@ -16,7 +16,7 @@ on:
   workflow_call:
     inputs:
       godot-version:
-        description: 'Godot version, without the -stable suffix (e.g. 4.7.2)'
+        description: 'Godot version, without the -stable suffix (e.g. 4.8)'
         type: string
         required: true
       dotnet-version:
@@ -39,9 +39,9 @@ on:
         description: >-
           Suffix on the Godot download cache key. Bump it whenever the
           verification logic changes, so every runner re-downloads and
-          re-proves its cached binary at least once.
+          re-proves its cached binary at least once; also bump it when the archive picked changes.
         type: string
-        default: 'verified-v1'
+        default: 'verified-v2'
       coverage-floor:
         description: 'Minimum overall statement coverage, as a percentage. 0 disables the gate.'
         type: number
@@ -196,12 +196,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_NAME="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
           RELEASE_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
           mkdir -p godot-bin
 
-          curl -fL -o godot.zip "${RELEASE_URL}/${ZIP_NAME}"
           curl -fL -o SHA512-SUMS.txt "${RELEASE_URL}/SHA512-SUMS.txt"
+          # Godot 4.8 ships an arm64 Mac build and no universal one; 4.7 and earlier the reverse.
+          ZIP_NAME="Godot_v${GODOT_VERSION}-stable_mono_macos.arm64.zip"
+          grep -q " ${ZIP_NAME}$" SHA512-SUMS.txt || ZIP_NAME="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
+          curl -fL -o godot.zip "${RELEASE_URL}/${ZIP_NAME}"
 
           EXPECTED=$(awk -v n="${ZIP_NAME}" '$2==n {print $1}' SHA512-SUMS.txt)
           if [ -z "${EXPECTED}" ]; then
@@ -603,7 +605,9 @@ jobs:
           }
 
           if [ "${EDITOR_CACHED}" != "true" ]; then
-            EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
+            # Godot 4.8 ships an arm64 Mac build and no universal one; 4.7 and earlier the reverse.
+            EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.arm64.zip"
+            grep -q " ${EDITOR_ZIP}$" SHA512-SUMS.txt || EDITOR_ZIP="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip"
             curl -fL -o godot.zip "${RELEASE_URL}/${EDITOR_ZIP}"
             verify "${EDITOR_ZIP}" godot.zip
             mkdir -p godot-bin
