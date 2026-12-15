@@ -11,6 +11,10 @@ name: Vale
 on:
   workflow_call:
     inputs:
+      runs-on:
+        description: "Runner label for the job; a HOLDSHORT tier for repositories routed through the egress gateway"
+        type: string
+        default: 'ubuntu-26.04'
       # Callers always pass this; the default only backstops a hand-written one.
       glob:
         description: "Vale --glob pattern selecting the files to lint"
@@ -39,7 +43,7 @@ permissions:
 jobs:
   vale:
     name: vale
-    runs-on: ubuntu-26.04
+    runs-on: ${{ inputs.runs-on }}
     # A step `if` cannot read the secrets context, so the two App halves are
     # reduced here to one non-secret boolean the mint step's condition can test.
     env:
