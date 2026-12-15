@@ -102,6 +102,8 @@ jobs:
       APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' }}
       PACKAGES_APP_CONFIGURED: ${{ secrets.PACKAGES_APP_CLIENT_ID != '' && secrets.PACKAGES_APP_PRIVATE_KEY != '' }}
       MACOS_SIGNING_PASSED: ${{ secrets.MACOS_SIGN_P12 != '' || secrets.MACOS_SIGN_PASSWORD != '' || secrets.MACOS_NOTARY_KEY != '' || secrets.MACOS_NOTARY_KEY_ID != '' || secrets.MACOS_NOTARY_ISSUER_ID != '' }}
+      # goreleaser picks the highest tag on HEAD, not the one that triggered this run.
+      GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
     # id-token: keyless cosign in a goreleaser config signs with this run's OIDC token.
     permissions:
       contents: write
@@ -116,10 +118,11 @@ jobs:
 
       # The caller accepts any `v*` tag, and write access is enough to tag an
       # unmerged commit whose `.goreleaser.yaml` would then run with the signing
-      # identity and the notary key. A run that carries any MACOS_* secret must
-      # therefore be a vYYYYMMDD-N tag on main, as in macos-release-sign.
+      # identity and the notary key, or sign keylessly as this workflow. A goreleaser
+      # run, or one that carries any MACOS_* secret, must therefore be a
+      # vYYYYMMDD-N tag on main, as in macos-release-sign.
       - name: Check the tag before signing
-        if: ${{ env.MACOS_SIGNING_PASSED == 'true' }}
+        if: ${{ inputs.goreleaser || env.MACOS_SIGNING_PASSED == 'true' }}
         env:
           TAG: ${{ github.ref_name }}
         run: |
