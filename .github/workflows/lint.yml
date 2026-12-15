@@ -49,7 +49,7 @@ jobs:
       ${{ github.repository_owner == 'fd1x'
       && github.actor != 'dependabot[bot]'
       && !github.event.pull_request.head.repo.fork }}
-    uses: fd1x/.github/.github/workflows/vale.yml@93273d0a51ab0863d4c5afd6a00777faca9c3600  # v20261215-1
+    uses: fd1x/.github/.github/workflows/vale.yml@aab410460645089adc75d7eccc82779a6bc9af2a  # v20261215-3
     # Passed explicitly, never left to the reusable's default: drift would change
     # what gets linted with nothing in review showing it.
     with:
@@ -62,7 +62,7 @@ jobs:
     # The schedule is Vale's cache warm. Never widen this past `schedule`: a
     # skipped job passes a required check.
     if: ${{ github.event_name != 'schedule' }}
-    uses: fd1x/.github/.github/workflows/superlinter-prose.yml@93273d0a51ab0863d4c5afd6a00777faca9c3600  # v20261215-1
+    uses: fd1x/.github/.github/workflows/superlinter-prose.yml@aab410460645089adc75d7eccc82779a6bc9af2a  # v20261215-3
     with:
       copy-yamllint-config: true
       filter-regex-exclude: '(Taskfile\.yml|tooling/|_vendor/|\.specify/|specs/|\.claude/)'
