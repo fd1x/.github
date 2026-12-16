@@ -28,6 +28,11 @@ on:
         type: string
         required: false
         default: ''
+      siblings:
+        description: 'Comma-separated fd1x repositories to clone next to this one besides FD1xKit and tooling (path dependencies, test fixtures)'
+        type: string
+        required: false
+        default: ''
     secrets:
       # The repo-access App halves, minted below into a per-run token for
       # private repository reads. Optional so public and fork callers run.
@@ -107,16 +112,23 @@ jobs:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: FD1xKit,tooling
+          repositories: ${{ inputs.siblings != '' && format('FD1xKit,tooling,{0}', inputs.siblings) || 'FD1xKit,tooling' }}
           permission-contents: read
 
       - name: Checkout sibling repositories
         if: env.SKIP_REST != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SIBLINGS: ${{ inputs.siblings }}
         run: |
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/FD1xKit.git" ../FD1xKit
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/fd1x/tooling.git" ../tooling
+          IFS=',' read -ra siblings <<< "${SIBLINGS}"
+          for repo in "${siblings[@]}"; do
+            repo="${repo// /}"
+            git clone --depth 1 --quiet "https://x-access-token:${GH_TOKEN}@github.com/fd1x/${repo}.git" "../${repo}"
+            git -C "../${repo}" remote set-url origin "https://github.com/fd1x/${repo}.git"
+          done
           # Apps pin FD1xKit by URL at a release tag. Package resolution reads this
           # mirror through an insteadOf rewrite, so no credential reaches xcodebuild
           # or the manifests it evaluates; the clones keep no token in their remotes.
