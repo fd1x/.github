@@ -1,0 +1,97 @@
+---
+
+# Managed by fd1x/infrastructure-github.
+# Manual edits will be overwritten on the next `terraform apply`.
+#
+# The Copilot review gate as a required check: it passes only when the newest
+# Copilot review of the pull request is of the commit this run reports on and
+# its verdict is 🟢 Approval recommended or 🔵 Needs a closer look. Anything
+# else fails at once with the reason, never waits: no review yet, a review of an
+# older commit, 🟡 Changes recommended, or a review Copilot could not complete.
+# A Dependabot pull request passes without a review, so its automatic merge
+# keeps waiting on CI alone. Unresolved threads are left to `protect-main`,
+# which GitHub re-checks when one is resolved; no workflow event fires then.
+# See infrastructure-github AGENTS.md (Copilot review gate).
+
+name: Copilot Gate
+
+on:
+  workflow_call:
+
+# One evaluation at a time per pull request, and the newest one always runs:
+# each reads the reviews when it starts, so the check that lands last is the
+# one that saw the latest review. Keyed on the pull request, which no push can
+# reach.
+concurrency:
+  group: ${{ github.repository }}-copilot-gate-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  copilot-gate:
+    name: copilot-gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Check Copilot's review of the head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          # The commit this check is reported on, for both triggers.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+
+          # The author, not `github.actor`: a person re-running the job becomes the actor.
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "Dependabot pull request: not gated on a Copilot review."
+            exit 0
+          fi
+
+          fail() {
+            echo "::error title=Copilot gate::$1"
+            exit 1
+          }
+
+          # A dismissed review still counts: dismissing a 🟡 does not turn it into a pass.
+          latest=$(gh api "repos/$REPO/pulls/$PR/reviews" --paginate \
+            --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]" and .user.type == "Bot")' \
+            | jq -s 'sort_by(.submitted_at) | last // empty')
+
+          if [ -z "$latest" ]; then
+            fail "Copilot has not reviewed this pull request. Request a review (task gh-pr-gate PR=$PR); its arrival re-runs this check."
+          fi
+
+          reviewed=$(jq -r '.commit_id' <<<"$latest")
+          if [ "$reviewed" != "$HEAD_SHA" ]; then
+            fail "Copilot's newest review is of ${reviewed:0:7}, not the head ${HEAD_SHA:0:7}. Request a review of the head (task gh-pr-gate PR=$PR)."
+          fi
+
+          body=$(jq -r '.body // ""' <<<"$latest")
+          # A refusal is a review object with no findings: it reviewed nothing, so it never passes.
+          if grep -qiE "reached their quota limit|wasn't able to review any files|job was not started|payments have failed|spending limit" <<<"$body"; then
+            fail "Copilot did not review ${HEAD_SHA:0:7}: $(grep -m1 -v '^\s*$' <<<"$body" | cut -c1-200)"
+          fi
+
+          verdict=$(grep -m1 -E '^### ' <<<"$body" | sed -E 's/^### +//' || true)
+          summary=$(awk '/^### /{found=1; next} found && NF {print; exit}' <<<"$body")
+          echo "Verdict: ${verdict:-none}"
+          echo "Summary: ${summary:-none}"
+
+          case "$verdict" in
+            *"Approval recommended"* | *"Needs a closer look"*)
+              echo "Copilot's review of ${HEAD_SHA:0:7} passes the gate."
+              ;;
+            "")
+              fail "Copilot's review of ${HEAD_SHA:0:7} has no verdict line; read it on the pull request."
+              ;;
+            *)
+              fail "Copilot's review of ${HEAD_SHA:0:7} is \"$verdict\". Answer its findings, push, and request a new review."
+              ;;
+          esac
