@@ -65,7 +65,7 @@ jobs:
             | jq -s 'sort_by(.submitted_at) | last // empty')
 
           if [ -z "$latest" ]; then
-            fail "Copilot has not reviewed this pull request. Request a review (task gh-pr-gate PR=$PR); its arrival re-runs this check."
+            fail "Copilot has not reviewed this pull request. Request a review (task gh-pr-gate PR=$PR), which re-runs this check once the review passes."
           fi
 
           reviewed=$(jq -r '.commit_id' <<<"$latest")
