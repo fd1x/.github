@@ -18,12 +18,15 @@ on:
       EXPORT_APP_CLIENT_ID:
         description: 'Client ID of the CAPSTONE export GitHub App.'
         required: true
+      # Optional: without it the token step authenticates through the App's workload
+      # federation policy, which trusts registries' capstone-export.yml on main.
       EXPORT_APP_PRIVATE_KEY:
-        description: 'Private key of the CAPSTONE export GitHub App.'
-        required: true
+        description: 'Private key of the CAPSTONE export GitHub App. Omit to authenticate with OIDC.'
+        required: false
 
 permissions:
   contents: write
+  id-token: write
   pull-requests: write
 
 jobs:
@@ -43,9 +46,9 @@ jobs:
       # An App token, because the automatic GITHUB_TOKEN cannot open pull
       # requests here: the org sets can_approve_pull_request_reviews = false.
       #
-      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
       - id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:
           client-id: ${{ secrets.EXPORT_APP_CLIENT_ID }}
           private-key: ${{ secrets.EXPORT_APP_PRIVATE_KEY }}
