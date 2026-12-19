@@ -59,7 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           # Hand-authored JSON that CAPSTONE does not generate. Normalizing
-          # these would rewrite files the export does not own.
+          # these would rewrite files the export does not own: the map styles
+          # keep MapLibre's key order, and sorting them added 6k lines to an export.
           skip_list="./exported-assets-manifest.json"
           changed=0
           while IFS= read -r -d '' file; do
@@ -74,7 +75,7 @@ jobs:
               mv "$tmp" "$file"
               changed=$((changed + 1))
             fi
-          done < <(find . -path ./.git -prune -o -name '*.json' -print0)
+          done < <(find . \( -path ./.git -o -path ./gridwatch/map-styles \) -prune -o -name '*.json' -print0)
           echo "normalized $changed file(s)"
 
       - name: Reconcile against export manifest
