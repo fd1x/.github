@@ -583,10 +583,10 @@ jobs:
 
       # An App token, not GITHUB_TOKEN: a dispatch made with GITHUB_TOKEN starts no workflow.
       #
-      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
       - id: app-token
         if: ${{ steps.wait.outputs.queued == 'true' }}
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:
           client-id: ${{ secrets.REBUILD_APP_CLIENT_ID }}
           private-key: ${{ secrets.REBUILD_APP_PRIVATE_KEY }}
