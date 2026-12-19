@@ -72,9 +72,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
       - id: clone-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
@@ -112,9 +112,9 @@ jobs:
             grep -v '^module ' ../twelve-bravo/go.mod | grep -oE 'github\.com/fd1x/[A-Za-z0-9._-]+' | sed 's|.*/||' || true
           } | sort -u | paste -sd, - | sed 's/^/list=/' >> "$GITHUB_OUTPUT"
 
-      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.2.0
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
       - id: module-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1  # v3.2.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
         with:
           client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
           private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
