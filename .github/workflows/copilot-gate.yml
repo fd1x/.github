@@ -54,6 +54,12 @@ jobs:
             exit 0
           fi
 
+          # goreleaser's manifest bumps: Copilot cannot be requested on a pull request this App opens.
+          if [ "$AUTHOR" = "fd1x-releases[bot]" ]; then
+            echo "Release manifest pull request: not gated on a Copilot review."
+            exit 0
+          fi
+
           fail() {
             echo "::error title=Copilot gate::$1"
             exit 1
