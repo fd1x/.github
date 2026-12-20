@@ -15,6 +15,10 @@ on:
         description: 'Space-separated paths to lint'
         type: string
         default: 'Sources Tests'
+      default_rules:
+        description: 'Also run SwiftLint with its default rules from the repository root, as plain `task lint` does'
+        type: boolean
+        default: false
     secrets:
       # The repo-access App halves, minted below into a per-run token for
       # private repository reads. Optional so public and fork callers run.
@@ -119,6 +123,14 @@ jobs:
           if [ "${#test_paths[@]}" -gt 0 ]; then
             swiftlint lint --strict --config ../tooling/swiftlint-tests.yml "${test_paths[@]}"
           fi
+
+      # SwiftLint's own default rules without --strict, so only errors fail it. An empty config is
+      # named, or SwiftLint would read a .swiftlint.yml the repository adds and run its rules instead.
+      - name: Run SwiftLint with default rules
+        if: env.WARM_CACHE != 'true' && inputs.default_rules
+        run: |
+          printf '{}\n' > "$RUNNER_TEMP/swiftlint-default-rules.yml"
+          swiftlint lint --quiet --config "$RUNNER_TEMP/swiftlint-default-rules.yml"
 
       # The one cache writer: the nightly run on main, once per release. A
       # pull request only restores.
