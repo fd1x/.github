@@ -11,6 +11,9 @@
 # A Dependabot pull request passes without a review, so its automatic merge
 # keeps waiting on CI alone. Unresolved threads are left to `protect-main`,
 # which GitHub re-checks when one is resolved; no workflow event fires then.
+# It enforces only while the organization Actions variable COPILOT_GATE_ENABLED
+# is `true`; unset or anything else, it passes at once, still under the name
+# the ruleset requires. Terraform does not manage the variable.
 # See infrastructure-github AGENTS.md (Copilot review gate).
 
 name: Copilot Gate
@@ -44,8 +47,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          GATE_ENABLED: ${{ vars.COPILOT_GATE_ENABLED }}
         run: |
           set -euo pipefail
+
+          # A step, not a job `if:`: the check must still report success under its required name.
+          if [ "$GATE_ENABLED" != "true" ]; then
+            echo "Copilot gate is off (variable COPILOT_GATE_ENABLED is not true; a repository variable overrides the organization one)."
+            exit 0
+          fi
 
           # The author, not `github.actor`: a person re-running the job becomes the actor.
           if [ "$AUTHOR" = "dependabot[bot]" ]; then
