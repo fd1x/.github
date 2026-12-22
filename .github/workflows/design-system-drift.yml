@@ -27,7 +27,7 @@ on:
         type: string
         required: true
       npm:
-        description: 'Run `npm ci` first, for a check that reads design-system from node_modules'
+        description: 'Install the dependencies first (pnpm or npm, by lockfile), for a check that reads design-system from node_modules'
         type: boolean
         default: false
     secrets:
@@ -101,8 +101,8 @@ jobs:
           git -C ../twelve-bravo -c advice.detachedHead=false checkout --quiet FETCH_HEAD
 
       # What the check fetches: design-system, read by `12b --ref` with `go mod
-      # download` or by `npm ci` from git, and every fd1x module twelve-bravo's
-      # go.mod requires, which building 12b downloads.
+      # download` or by the package install from git, and every fd1x module
+      # twelve-bravo's go.mod requires, which building 12b downloads.
       - name: List private repositories
         id: private-repos
         run: |
@@ -137,6 +137,10 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
+      # see: https://github.com/pnpm/action-setup/releases/tag/v6.1.1
+      - if: inputs.npm && hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
       # see: https://github.com/go-task/setup-task/releases/tag/v2.2.0
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e  # v2.2.0
@@ -144,12 +148,12 @@ jobs:
           version: "3.54.0"
           checksum: "680859dbb4d881a9c72d4d9a8f510825450849af8567deacd7302c01124416fb"
 
-      # Go and npm fetch by https, and npm also by the ssh URL package-lock.json
-      # may record, so each form is rewritten to https with the token for the
-      # listed repositories alone. Git's environment config keeps it to this
+      # Go and the package manager fetch by https, and npm also by the ssh URL
+      # package-lock.json may record, so each form is rewritten to https with
+      # the token for the listed repositories alone. Git's environment config keeps it to this
       # step. With --ignore-scripts no lifecycle script runs while it is set;
       # the next step runs them without it.
-      - name: npm ci
+      - name: Install dependencies
         if: inputs.npm
         env:
           GH_TOKEN: ${{ steps.module-token.outputs.token }}
@@ -168,11 +172,24 @@ jobs:
             done
           done
           export GIT_CONFIG_COUNT="${count}"
-          npm ci --no-audit --no-fund --ignore-scripts
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile --ignore-scripts
+          else
+            npm ci --no-audit --no-fund --ignore-scripts
+          fi
 
+      # `pnpm rebuild` builds the dependencies pnpm-workspace.yaml allows, but runs
+      # none of the repository's own install scripts, so those run by name.
       - name: Run the install scripts
         if: inputs.npm
-        run: npm rebuild && npm run --if-present prepublish && npm run --if-present prepare
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm rebuild
+            for script in preinstall install postinstall prepare; do pnpm run --if-present --config.enable-pre-post-scripts=false "${script}"; done
+          else
+            npm rebuild && npm run --if-present prepublish && npm run --if-present prepare
+          fi
 
       # The same rewrites, for `go mod download` (12b --ref) and the 12b build.
       # The repository's own task builds 12b (`ensure-12b`) and runs it.
