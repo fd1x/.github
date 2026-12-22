@@ -20,7 +20,7 @@ on:
         type: boolean
         default: true
       private-repositories:
-        description: 'Comma-separated fd1x repositories that package-lock.json installs from git; npm ci reads them with a per-run token'
+        description: 'Comma-separated fd1x repositories that the lockfile installs from git; the install reads them with a per-run token'
         type: string
         default: ''
     secrets:
@@ -61,18 +61,27 @@ jobs:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
 
-      # npm's download cache, not node_modules: `npm ci` deletes node_modules
-      # first, so only the tarballs survive it. The lockfile pins every one,
-      # so a key is written once and an exact hit needs no save.
+      # A repository with pnpm-lock.yaml installs with pnpm, at the version its
+      # package.json `packageManager` names; one with package-lock.json with npm.
+      # see: https://github.com/pnpm/action-setup/releases/tag/v6.1.1
+      - if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      # The download caches, not node_modules: `npm ci` deletes node_modules
+      # first, so only the tarballs survive it, and pnpm links from its store.
+      # The lockfile pins every one, so a key is written once and an exact hit
+      # needs no save.
       # see: https://github.com/actions/cache/releases/tag/v6.1.0
-      - name: Restore npm cache
+      - name: Restore package cache
         id: npm-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          path: |
+            ~/.npm
+            ~/.pnpm-store
+          key: deps-${{ runner.os }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json', 'pnpm-lock.yaml') }}
           restore-keys: |
-            npm-${{ runner.os }}-${{ inputs.node-version }}-
+            deps-${{ runner.os }}-${{ inputs.node-version }}-
 
       # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
       - id: app-token
@@ -85,11 +94,11 @@ jobs:
           repositories: ${{ inputs.private-repositories }}
           permission-contents: read
 
-      # npm fetches a git dependency with git, by https or by the ssh URL package-lock.json may
+      # npm and pnpm fetch a git dependency with git, by https or by the ssh URL the lockfile may
       # record, so each form is rewritten to https with the token for those repositories alone.
       # Git's environment config keeps it to this step: no file a later step could read. With
       # --ignore-scripts no lifecycle script runs while it is set; the next step runs them without it.
-      - name: npm ci
+      - name: Install dependencies
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORIES: ${{ inputs.private-repositories }}
@@ -107,10 +116,23 @@ jobs:
             done
           done
           export GIT_CONFIG_COUNT="${count}"
-          npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --store-dir ~/.pnpm-store
+          else
+            npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+          fi
 
+      # `pnpm rebuild` builds the dependencies pnpm-workspace.yaml allows, but runs
+      # none of the repository's own install scripts, so those run by name.
       - name: Run the install scripts
-        run: npm rebuild && npm run --if-present prepublish && npm run --if-present prepare
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm rebuild --store-dir ~/.pnpm-store
+            for script in preinstall install postinstall prepare; do pnpm run --if-present --config.enable-pre-post-scripts=false "${script}"; done
+          else
+            npm rebuild && npm run --if-present prepublish && npm run --if-present prepare
+          fi
 
       - run: npm run lint
         if: env.WARM_CACHE != 'true'
@@ -124,11 +146,13 @@ jobs:
       # it has not saved yet. A pull request only restores, so it can never
       # write what main later reads.
       # see: https://github.com/actions/cache/releases/tag/v6.1.0
-      - name: Save npm cache
+      - name: Save package cache
         if: env.WARM_CACHE == 'true' && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ~/.npm
+          path: |
+            ~/.npm
+            ~/.pnpm-store
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
       - name: Coverage summary
