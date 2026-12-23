@@ -5,7 +5,8 @@
 #
 # The Copilot review gate as a required check: it passes only when the newest
 # Copilot review of the pull request is of the commit this run reports on and
-# its verdict is 🟢 Approval recommended or 🔵 Needs a closer look. Anything
+# its verdict is 🟢 Approval recommended, 🟢 Approved (the newer wording) or
+# 🔵 Needs a closer look. Anything
 # else fails at once with the reason, never waits: no review yet, a review of an
 # older commit, 🟡 Changes recommended, or a review Copilot could not complete.
 # A Dependabot pull request passes without a review, so its automatic merge
@@ -100,7 +101,7 @@ jobs:
           echo "Summary: ${summary:-none}"
 
           case "$verdict" in
-            *"Approval recommended"* | *"Needs a closer look"*)
+            *"Approval recommended"* | *"🟢 Approved" | *"Needs a closer look"*)
               echo "Copilot's review of ${HEAD_SHA:0:7} passes the gate."
               ;;
             "")
