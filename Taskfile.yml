@@ -1,0 +1,31 @@
+---
+
+version: '3'
+
+silent: true
+
+includes:
+  default:
+    taskfile: ../tooling/taskfiles/default.yml
+    flatten: true
+  markdown:
+    taskfile: ../tooling/taskfiles/markdown.yml
+    flatten: true
+  prose:
+    taskfile: ../tooling/taskfiles/prose.yml
+    flatten: true
+  shell:
+    taskfile: ../tooling/taskfiles/shell.yml
+    flatten: true
+  yaml:
+    taskfile: ../tooling/taskfiles/yaml.yml
+    flatten: true
+
+tasks:
+  lint:
+    desc: Run every linter CI runs (markdownlint, Vale, shellcheck, yamllint)
+    cmds:
+      - task: lint-markdown
+      - task: lint-prose
+      - task: lint-shell
+      - task: lint-yaml
