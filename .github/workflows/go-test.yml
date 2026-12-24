@@ -100,9 +100,11 @@ jobs:
     name: test
     runs-on: ${{ inputs.runs-on }}
     # A step `if` cannot read the secrets context, so the two App halves are
-    # reduced here to one non-secret boolean the mint step's `if` can test.
+    # reduced here to one non-secret boolean the mint step's `if` can test. A pull
+    # request from a fork never mints, even where the repository sends forks secrets.
     env:
-      APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' }}
+      APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       # The caller's nightly schedule warms the cache instead of testing; see
       # the save step at the end for why it is the only run that writes one.
       WARM_CACHE: ${{ github.event_name == 'schedule' }}
@@ -339,12 +341,18 @@ jobs:
 
       # A repository's tests that are not Go tests — flightline's shell suite for its Ansible role —
       # so the one `test` check covers everything `task test` runs locally. Same shape as the
-      # setup command: via the environment, `-e` restated. Skipped on the warm run, like the tests.
+      # setup command: via the environment, `-e` restated. Skipped on the warm run, like the tests,
+      # and on a fork's pull request when the caller names sibling modules: only the App token can
+      # clone them, and a command that runs from one would fail on the missing directory.
       - name: Run post-test command
-        if: inputs.post-test-command != '' && env.WARM_CACHE != 'true'
+        if: inputs.post-test-command != '' && env.WARM_CACHE != 'true' && (inputs.sibling-modules == '' || env.FORK_PR != 'true')
         env:
           POST_TEST_COMMAND: ${{ inputs.post-test-command }}
         run: bash -eo pipefail -c "$POST_TEST_COMMAND"
+
+      - name: Note the skipped post-test command
+        if: inputs.post-test-command != '' && env.WARM_CACHE != 'true' && inputs.sibling-modules != '' && env.FORK_PR == 'true'
+        run: echo "::notice::Post-test command skipped on a fork's pull request; it needs private sibling modules."
 
       # Compiles every test binary with the flags above and runs none of them,
       # which fills the build cache without needing Postgres or a green suite.
