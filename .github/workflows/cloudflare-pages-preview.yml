@@ -42,7 +42,6 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-      deployments: write
     # One shared environment, not one per pull request: nothing this workflow can
     # authenticate as may delete an environment (that takes Administration write),
     # so per-PR names piled up — 51 across the six sites before they were swept.
@@ -82,6 +81,8 @@ jobs:
             exit 1
           fi
 
+      # No `gitHubToken`: wrangler-action would then record a GitHub deployment whose log URL is the
+      # Cloudflare dashboard, account ID included, and these repositories are or may become public.
       # see: https://github.com/cloudflare/wrangler-action/releases/tag/v4.0.0
       - name: Deploy preview to Cloudflare Pages
         id: deploy
@@ -89,7 +90,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
           command: pages deploy public --project-name="${{ inputs.project-name }}" --branch="${{ github.head_ref }}"
 
       # Values go through `env:` rather than inline interpolation:
