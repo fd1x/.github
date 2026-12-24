@@ -1,0 +1,158 @@
+---
+
+# Managed by fd1x/infrastructure-github.
+# Manual edits will be overwritten on the next `terraform apply`.
+#
+# Action pins live in its `locals.tf`. Never merge a Dependabot pull request
+# against this file; bump the pin there instead.
+
+name: Go Release Build
+
+# Builds a tagged commit on flightline and uploads the binaries as workflow
+# artifacts, nothing more. LOADSHEET downloads them, checks GitHub's digests,
+# signs them after a key touch and publishes the release itself; it refuses a
+# tag that already has a release, so this job must never create one. See
+# AGENTS.md (LOADSHEET release builds).
+
+on:
+  workflow_call:
+    inputs:
+      binary-name:
+        description: 'Output binary name, also the artifact file prefix'
+        type: string
+        required: true
+      main-package:
+        description: 'Package path to build (e.g. ./cmd/loadsheetd)'
+        type: string
+        required: true
+      version-var:
+        description: >-
+          Fully qualified variable to stamp the tag into, as accepted by
+          `go build -ldflags -X`. Required: LOADSHEET signs what it is given,
+          so an unstamped build must fail here.
+        type: string
+        required: true
+      platforms:
+        description: 'Space-separated GOOS/GOARCH pairs to build'
+        type: string
+        default: 'darwin/arm64'
+    secrets:
+      # The repo-access App halves, minted below into a per-run token for the
+      # private fd1x Go modules. Optional so a repo with none still builds.
+      REPO_ACCESS_APP_CLIENT_ID:
+        required: false
+      REPO_ACCESS_APP_PRIVATE_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    # Org-wide macOS runner switch; see AGENTS.md (macOS runner gate). A skipped
+    # build leaves nothing for LOADSHEET, which refuses a run with no runner.
+    if: ${{ vars.MACOS_RUNNERS_ENABLED == 'true' }}
+    # LOADSHEET signs only a run whose every job ran in flightline's runner group:
+    # never move this job, or add one, to another runner.
+    runs-on: [self-hosted, fd1x-macos-ci]
+    env:
+      APP_AUTH_CONFIGURED: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID != '' && secrets.REPO_ACCESS_APP_PRIVATE_KEY != '' }}
+    timeout-minutes: 30
+    steps:
+      # see: https://github.com/actions/checkout/releases/tag/v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # The tag check below needs main's history.
+          fetch-depth: 0
+
+      # LOADSHEET checks the same before signing; failing here saves a key touch.
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] || ! grep -Eq '^v[0-9]{8}-[0-9]+$' <<< "${TAG}"; then
+            echo "::error::${TAG} is not a vYYYYMMDD-N tag"
+            exit 1
+          fi
+          commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          if ! git merge-base --is-ancestor "${commit}" refs/remotes/origin/main; then
+            echo "::error::${TAG} (${commit}) is not on main"
+            exit 1
+          fi
+          echo "${TAG} is ${commit}, on main"
+
+      # Scopes the token to every fd1x module go.mod requires, as in go-release.
+      - name: List private repositories
+        id: private-repos
+        if: ${{ env.APP_AUTH_CONFIGURED == 'true' }}
+        run: |
+          set -euo pipefail
+          { grep -v '^module ' go.mod | grep -oE 'github\.com/fd1x/[A-Za-z0-9._-]+' | sed 's|.*/||' || true; } \
+            | sort -u | paste -sd, - | sed 's/^/list=/' >> "$GITHUB_OUTPUT"
+
+      # see: https://github.com/actions/create-github-app-token/releases/tag/v3.5.0
+      - id: app-token
+        if: ${{ env.APP_AUTH_CONFIGURED == 'true' && steps.private-repos.outputs.list != '' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
+        with:
+          client-id: ${{ secrets.REPO_ACCESS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ACCESS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.private-repos.outputs.list }}
+          permission-contents: read
+
+      # No cache: this job's output is signed, and a cache entry was written by a
+      # run that executed third-party code.
+      #
+      # see: https://github.com/actions/setup-go/releases/tag/v7.0.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Configure private module access
+        if: ${{ steps.app-token.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          echo "GOPRIVATE=github.com/fd1x/*" >> "$GITHUB_ENV"
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/fd1x/".insteadOf "https://github.com/fd1x/"
+
+      # No SHA256SUMS here: LOADSHEET writes and signs its own, and refuses an
+      # artifact holding a file of that name.
+      - name: Build
+        env:
+          BINARY_NAME: ${{ inputs.binary-name }}
+          MAIN_PACKAGE: ${{ inputs.main-package }}
+          PLATFORMS: ${{ inputs.platforms }}
+          VERSION_VAR: ${{ inputs.version-var }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for platform in ${PLATFORMS}; do
+            goos="${platform%%/*}"
+            goarch="${platform##*/}"
+            out="dist/${BINARY_NAME}_${VERSION}_${goos}_${goarch}"
+            echo "building ${goos}/${goarch}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags "-s -w -X ${VERSION_VAR}=${VERSION}" -o "${out}" "${MAIN_PACKAGE}"
+            if ! grep -qa -- "${VERSION}" "${out}"; then
+              echo "::error::${VERSION} is not present in ${out}; the ldflags stamp did not take"
+              exit 1
+            fi
+          done
+
+      # One artifact per run: LOADSHEET signs every artifact of the run together.
+      # see: https://github.com/actions/upload-artifact/releases/tag/v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ inputs.binary-name }}_${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+          # Long enough for a person to touch the key; LOADSHEET refuses expired artifacts.
+          retention-days: 14
